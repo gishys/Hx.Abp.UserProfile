@@ -1,0 +1,34 @@
+name: Multi-package NuGet Workflow
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.104"
+
+      - name: Build and pack NuGet packages
+        run: |
+          version=$(echo "${{ github.event.release.tag_name }}" | cut -c 2-)
+          echo "Setting version to $version"
+          dotnet build src/UserProfile.Application/UserProfile.Application.csproj -c Release
+          dotnet pack src/UserProfile.Application/UserProfile.Application.csproj -c Release -o ./src/UserProfile.Application /p:PackageVersion=$version
+          dotnet build src/UserProfile.HttpApi/UserProfile.HttpApi.csproj -c Release
+          dotnet pack src/UserProfile.HttpApi/UserProfile.HttpApi.csproj -c Release -o ./src/UserProfile.HttpApi /p:PackageVersion=$version
+          cp ./src/UserProfile.Application/*.nupkg $GITHUB_WORKSPACE
+          cp ./src/UserProfile.HttpApi/*.nupkg $GITHUB_WORKSPACE
+
+      - name: Push NuGet packages
+        run: |
+          dotnet nuget push ./src/UserProfile.Application/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }} --skip-duplicate
+          dotnet nuget push ./src/UserProfile.HttpApi/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }} --skip-duplicate
