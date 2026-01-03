@@ -18,7 +18,7 @@ namespace UserProfile.Controllers;
 [Area("user-profile")]
 [ControllerName("UserProfile")]
 [Route("api/user-profile")]
-//[Authorize]
+[Authorize]
 public class UserProfileController(
     IUserProfileAppService userProfileAppService,
     IBlobContainerFactory blobContainerFactory) : AbpControllerBase
@@ -89,6 +89,22 @@ public class UserProfileController(
     public Task DeleteAvatarAsync(Guid userId)
     {
         return UserProfileAppService.DeleteAvatarAsync(userId);
+    }
+
+    /// <summary>
+    /// 更新用户资料信息
+    /// </summary>
+    /// <param name="userId">用户ID</param>
+    /// <param name="input">更新用户资料输入</param>
+    /// <returns>更新后的用户资料信息</returns>
+    [HttpPut]
+    [Route("users/{userId}")]
+    [ProducesResponseType(typeof(UserProfileDto), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public Task<UserProfileDto> UpdateUserProfileAsync(Guid userId, [FromBody] UpdateUserProfileInput input)
+    {
+        return UserProfileAppService.UpdateUserProfileAsync(userId, input);
     }
 
     /// <summary>

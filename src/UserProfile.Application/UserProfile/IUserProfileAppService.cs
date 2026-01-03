@@ -29,5 +29,13 @@ public interface IUserProfileAppService : IApplicationService
     /// <param name="userId">用户ID</param>
     /// <returns>无返回值</returns>
     Task DeleteAvatarAsync(Guid userId);
+
+    /// <summary>
+    /// 更新用户资料信息
+    /// </summary>
+    /// <param name="userId">用户ID</param>
+    /// <param name="input">更新用户资料输入</param>
+    /// <returns>更新后的用户资料信息</returns>
+    Task<UserProfileDto> UpdateUserProfileAsync(Guid userId, UpdateUserProfileInput input);
 }
 

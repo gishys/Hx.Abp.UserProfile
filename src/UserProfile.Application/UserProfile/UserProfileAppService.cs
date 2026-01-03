@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using Microsoft.AspNetCore.Http;
 using UserProfile.UserProfile.Dtos;
 using Volo.Abp;
@@ -94,17 +96,223 @@ public class UserProfileAppService(
         // 使用 FindAsync 而不是 GetAsync，FindAsync 不会抛出异常，而是返回 null
         // 如果需要绕过数据过滤器（如软删除），可以使用 DataFilter.Disable<ISoftDelete>()
         var user = await UserRepository.FindAsync(userId) ?? throw new UserFriendlyException($"用户 {userId} 不存在");
-        var relativePath = user.ExtraProperties.TryGetValue(AvatarExtensionPropertyKey, out object? value) 
-            ? value?.ToString() 
+        
+        return MapToUserProfileDto(user);
+    }
+
+    /// <summary>
+    /// 更新用户资料信息
+    /// </summary>
+    public virtual async Task<UserProfileDto> UpdateUserProfileAsync(Guid userId, UpdateUserProfileInput input)
+    {
+        // 验证用户是否存在
+        var user = await UserRepository.FindAsync(userId) ?? throw new UserFriendlyException($"用户 {userId} 不存在");
+
+        // 更新标准字段（如果提供）
+        if (input.Name != null)
+        {
+            user.Name = input.Name;
+        }
+
+        if (input.Surname != null)
+        {
+            user.Surname = input.Surname;
+        }
+
+        if (input.PhoneNumber != null)
+        {
+            // 验证手机号码格式
+            var phoneNumberResult = await UserManager.SetPhoneNumberAsync(user, input.PhoneNumber);
+            if (!phoneNumberResult.Succeeded)
+            {
+                throw new UserFriendlyException($"手机号码格式不正确：{string.Join(", ", phoneNumberResult.Errors.Select(e => e.Description))}");
+            }
+        }
+
+        // 更新扩展属性
+        UpdateExtraProperties(user, input);
+
+        // 保存更改
+        var updateResult = await UserManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            throw new UserFriendlyException($"更新用户资料失败：{string.Join(", ", updateResult.Errors.Select(e => e.Description))}");
+        }
+
+        await CurrentUnitOfWork!.SaveChangesAsync();
+
+        return MapToUserProfileDto(user);
+    }
+
+    /// <summary>
+    /// 更新用户扩展属性
+    /// 说明：null 表示不更新该字段，空字符串表示清空该字段，有值表示更新该字段
+    /// </summary>
+    protected virtual void UpdateExtraProperties(Volo.Abp.Identity.IdentityUser user, UpdateUserProfileInput input)
+    {
+        // 昵称
+        if (input.NickName != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.NickName))
+            {
+                user.ExtraProperties.Remove("NickName");
+            }
+            else
+            {
+                user.ExtraProperties["NickName"] = input.NickName;
+            }
+        }
+
+        // 个人简介
+        if (input.Bio != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.Bio))
+            {
+                user.ExtraProperties.Remove("Bio");
+            }
+            else
+            {
+                user.ExtraProperties["Bio"] = input.Bio;
+            }
+        }
+
+        // 性别
+        if (input.Gender != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.Gender))
+            {
+                user.ExtraProperties.Remove("Gender");
+            }
+            else
+            {
+                // 验证性别值
+                var validGenders = new[] { "Male", "Female", "Other" };
+                if (!validGenders.Contains(input.Gender, StringComparer.OrdinalIgnoreCase))
+                {
+                    throw new UserFriendlyException($"性别值无效，必须是：{string.Join(", ", validGenders)}");
+                }
+                user.ExtraProperties["Gender"] = input.Gender;
+            }
+        }
+
+        // 生日
+        if (input.BirthDate.HasValue)
+        {
+            // 验证生日不能是未来日期
+            if (input.BirthDate.Value > DateTime.UtcNow)
+            {
+                throw new UserFriendlyException("生日不能是未来日期");
+            }
+            user.ExtraProperties["BirthDate"] = input.BirthDate.Value.ToString("yyyy-MM-dd");
+        }
+
+        // 地址
+        if (input.Address != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.Address))
+            {
+                user.ExtraProperties.Remove("Address");
+            }
+            else
+            {
+                user.ExtraProperties["Address"] = input.Address;
+            }
+        }
+
+        // 城市
+        if (input.City != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.City))
+            {
+                user.ExtraProperties.Remove("City");
+            }
+            else
+            {
+                user.ExtraProperties["City"] = input.City;
+            }
+        }
+
+        // 省份
+        if (input.Province != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.Province))
+            {
+                user.ExtraProperties.Remove("Province");
+            }
+            else
+            {
+                user.ExtraProperties["Province"] = input.Province;
+            }
+        }
+
+        // 国家
+        if (input.Country != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.Country))
+            {
+                user.ExtraProperties.Remove("Country");
+            }
+            else
+            {
+                user.ExtraProperties["Country"] = input.Country;
+            }
+        }
+
+        // 邮政编码
+        if (input.ZipCode != null)
+        {
+            if (string.IsNullOrWhiteSpace(input.ZipCode))
+            {
+                user.ExtraProperties.Remove("ZipCode");
+            }
+            else
+            {
+                user.ExtraProperties["ZipCode"] = input.ZipCode;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 将 IdentityUser 映射到 UserProfileDto
+    /// </summary>
+    protected virtual UserProfileDto MapToUserProfileDto(Volo.Abp.Identity.IdentityUser user)
+    {
+        var relativePath = user.ExtraProperties.TryGetValue(AvatarExtensionPropertyKey, out object? avatarValue) 
+            ? avatarValue?.ToString() 
             : null;
 
         // 返回完整URL给前端
         var fullAvatarUrl = !string.IsNullOrEmpty(relativePath) ? GetFullAvatarUrl(relativePath) : null;
 
+        // 解析生日
+        DateTime? birthDate = null;
+        if (user.ExtraProperties.TryGetValue("BirthDate", out object? birthDateValue) && birthDateValue != null)
+        {
+            if (DateTime.TryParse(birthDateValue.ToString(), out var parsedDate))
+            {
+                birthDate = parsedDate;
+            }
+        }
+
         return new UserProfileDto
         {
-            UserId = userId,
-            AvatarUrl = fullAvatarUrl
+            UserId = user.Id,
+            UserName = user.UserName ?? string.Empty,
+            Name = user.Name,
+            Surname = user.Surname,
+            Email = user.Email,
+            PhoneNumber = user.PhoneNumber,
+            AvatarUrl = fullAvatarUrl,
+            NickName = user.ExtraProperties.TryGetValue("NickName", out object? nickNameValue) ? nickNameValue?.ToString() : null,
+            Bio = user.ExtraProperties.TryGetValue("Bio", out object? bioValue) ? bioValue?.ToString() : null,
+            Gender = user.ExtraProperties.TryGetValue("Gender", out object? genderValue) ? genderValue?.ToString() : null,
+            BirthDate = birthDate,
+            Address = user.ExtraProperties.TryGetValue("Address", out object? addressValue) ? addressValue?.ToString() : null,
+            City = user.ExtraProperties.TryGetValue("City", out object? cityValue) ? cityValue?.ToString() : null,
+            Province = user.ExtraProperties.TryGetValue("Province", out object? provinceValue) ? provinceValue?.ToString() : null,
+            Country = user.ExtraProperties.TryGetValue("Country", out object? countryValue) ? countryValue?.ToString() : null,
+            ZipCode = user.ExtraProperties.TryGetValue("ZipCode", out object? zipCodeValue) ? zipCodeValue?.ToString() : null,
+            IsActive = user.IsActive
         };
     }
 
